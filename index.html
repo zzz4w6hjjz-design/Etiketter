@@ -8,7 +8,8 @@
 :root{color-scheme:light dark}
 body{font-family:system-ui,sans-serif;margin:0 auto;padding:16px;max-width:520px}
 label{display:block;margin-top:10px;font-size:14px}
-input,button{font-size:17px;padding:10px;width:100%;box-sizing:border-box}
+input,button,select{font-size:17px;padding:10px;width:100%;box-sizing:border-box}
+input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;display:block}
 button{margin-top:10px}
 #w{font-size:56px;font-weight:700;text-align:center;margin:12px 0}
 canvas{width:100%;background:#fff;border:1px solid #888;margin-top:12px}
@@ -17,16 +18,26 @@ canvas{width:100%;background:#fff;border:1px solid #888;margin-top:12px}
 </style>
 </head>
 <body>
-<small>Version 4</small>
+<small>Version 5</small>
 <button id="cs">Anslut vågen</button>
 <button id="cp">Anslut skrivaren</button>
 <div id="w">– g</div>
 <div id="msg"></div>
-<label>Art<input id="art" list="arter" value="Älg"></label>
-<datalist id="arter"><option>Älg<option>Vitsvanshjort<option>Rådjur<option>Vildsvin</datalist>
-<label>Styckdetalj<input id="del" value="Innanfilé"></label>
-<label>Datum<input id="datum" type="date"></label>
-<label>Egen text / avsändare<input id="txt"></label>
+<label class="row"><input id="dog" type="checkbox"> Hundmat</label>
+<label>Djurslag<select id="art"></select></label>
+<label>Styckdetalj<select id="del"></select></label>
+<label id="otherBox" hidden>Egen styckdetalj<input id="other"></label>
+<label>Händelse<select id="kind"><option value="s">Skjutet</option><option value="a">Slaktat</option></select></label>
+<label>Datum för skott/slakt<input id="shot" type="date"></label>
+<label>Förpackat<input id="pack" type="date"></label>
+<label class="row"><input id="frozen" type="checkbox"> Fryses ned</label>
+<label id="frozenBox" hidden>Nedfryst<input id="fdate" type="date"></label>
+<label>Sista förbrukningsdag (kan lämnas tomt)<input id="best" type="date"></label>
+<label>Parti nr (tomt = skott-/slaktdatum)<input id="lot"></label>
+<label>Ursprung<input id="origin" value="Finland"></label>
+<label>Producent / avsändare<input id="txt"></label>
+<label>Adress / telefon<input id="contact"></label>
+<label class="row"><input id="fi" type="checkbox" checked> Även på finska</label>
 <label class="row"><input id="auto" type="checkbox"> Skriv ut automatiskt när vikten står stilla</label>
 <canvas id="c" width="608" height="400"></canvas>
 <button id="pr">Skriv ut</button>
@@ -38,16 +49,51 @@ const say=t=>$('msg').textContent=t;
 // Vågens paket: 3 byte vikt i gram + 1 byte (01). Första byten har alltid varit 0.
 function parse(b){return b.length===4&&b[0]===0&&b[3]===1?(b[1]<<8)|b[2]:null}
 
+const A={'Älg':['Hirvi','Hirven','s'],'Rådjur':['Metsäkauris','Metsäkauriin','s'],'Hjort':['Peura','Peuran','s'],'Får':['Lammas','Lampaan','a'],'And':['Sorsa','Sorsan','s'],'Gås':['Hanhi','Hanhen','s']};
+const pairs=t=>t.split(';').map(x=>x.split('='));
+const big=pairs('Innerfilé=sisäfilee;Ytterfilé=ulkofilee;Innanlår=sisäpaisti;Ytterlår=ulkopaisti;Rostbiff=paahtopaisti;Fransyska=kulmapaisti;Bog=lapa;Högrev=etuselkä;Nacke=niska;Lägg=potka;Märgpipa=ydinluu;Grytbitar=palapaisti;Köttfärs=jauheliha;Hjärta=sydän;Lever=maksa;Tunga=kieli');
+const deer=pairs('Innerfilé=sisäfilee;Ytterfilé=ulkofilee;Sadel=satula;Stek=paisti;Innanlår=sisäpaisti;Ytterlår=ulkopaisti;Rostbiff=paahtopaisti;Bog=lapa;Nacke=niska;Lägg=potka;Revben=kylki;Grytbitar=palapaisti;Köttfärs=jauheliha;Hjärta=sydän;Lever=maksa');
+const bird=pairs('Bröstfilé=rintafilee;Lår=koipi;Hel=kokonainen;Skrov=runko;Muskelmage=kivipiira;Hjärta=sydän;Lever=maksa');
+const CUTS={'Älg':big,'Rådjur':deer,'Hjort':deer,'And':bird,'Gås':bird,
+'Får':pairs('Stek=paisti;Bog=lapa;Sadel=satula;Kotlettrad=kyljysrivi;Ytterfilé=ulkofilee;Innerfilé=sisäfilee;Skivad nacke=viipaloitu niska;Nacke=niska;Lägg=potka;Revben=kylki;Grytbitar=palapaisti;Köttfärs=jauheliha;Hjärta=sydän;Lever=maksa;Tunga=kieli')};
+const DOG=pairs('Blandat=sekoitus;Färs=jauheliha;Putsrens=leikkuutähteet;Köttben=lihaluut;Märgben=ydinluut;Inälvor=sisäelimet;Hjärta=sydän;Lever=maksa;Lungor=keuhkot;Vom=pötsi');
+
+const list=()=>$('dog').checked?DOG:CUTS[$('art').value];
+function fillCuts(keep){
+  const sel=$('del');sel.textContent='';
+  for(const [sv] of list())sel.add(new Option(sv));
+  sel.add(new Option('Annan…'));
+  if(keep&&[...sel.options].some(o=>o.value===keep))sel.value=keep;
+}
+const fmt=d=>d?d.split('-').reverse().join('.'):'';
+const kg=()=>grams===null?'– kg':(grams/1000).toFixed(3).replace('.',',')+' kg';
+
 function draw(){
   const g=$('c').getContext('2d');
   g.fillStyle='#fff';g.fillRect(0,0,608,400);g.fillStyle='#000';
-  const line=(t,y,size,bold)=>{g.font=(bold?'bold ':'')+size+'px Arial';g.fillText(t,24,y,560)};
-  line($('art').value,70,60,true);
-  line($('del').value,130,44);
-  line(grams===null?'– g':grams+' g',230,80,true);
-  const d=$('datum').value;
-  line(d?'Packat '+d.split('-').reverse().join('.'):'',300,34);
-  line($('txt').value,360,30);
+  const line=(t,x,y,size,bold,max)=>{g.font=(bold?'bold ':'')+size+'px Arial';g.fillText(t,x,y,max||568)};
+  const dog=$('dog').checked,fi=$('fi').checked,art=$('art').value,a=A[art];
+  const pick=list().find(c=>c[0]===$('del').value);
+  const own=$('del').value==='Annan…';
+  const sv=own?$('other').value:$('del').value.toLowerCase();
+  const su=own?$('other').value:pick?pick[1]:'';
+  line(dog?'HUNDMAT '+art+' – '+sv:art+' '+sv,20,44,40,true);
+  if(fi)line(dog?'Koiranruoka, '+a[0].toLowerCase()+' – '+su:a[1]+' '+su,20,76,28);
+  if(dog)line('Endast för sällskapsdjur'+(fi?' / Vain lemmikeille':''),20,106,24,true);
+  let y=dog?140:118;
+  const row=(s,f,v)=>{if(!v)return;line(s+(fi?' / '+f:''),20,y,22,false,330);line(v,365,y,24,true,225);y+=29};
+  const shot=$('shot').value,k=$('kind').value==='s';
+  row('Ursprung','Alkuperä',$('origin').value);
+  row(k?'Skjutet':'Slaktat',k?'Ammuttu':'Teurastettu',fmt(shot));
+  row('Förpackat','Pakattu',fmt($('pack').value));
+  if($('frozen').checked)row('Nedfryst','Pakastettu',fmt($('fdate').value));
+  row('Sista förbr.dag','Viim. käyttöpvm',fmt($('best').value));
+  row('Parti nr','Erä',$('lot').value||fmt(shot).replace(/\./g,''));
+  const t=$('frozen').checked?'-18 °C':'+4 °C';
+  line('Förvaras under '+t+(fi?' / Säilytys alle '+t:''),20,318,22,false);
+  line(kg(),375,382,50,true,215);
+  line($('txt').value,20,356,26,true,340);
+  line($('contact').value,20,386,21,false,340);
 }
 
 function encode(rgba,w,h){
@@ -98,6 +144,7 @@ const ways=[
   {acceptAllDevices:true}
 ];
 let way=0,used=0;
+try{way=Number(localStorage.getItem('way'))||0}catch(e){}
 async function connect(kind){
   if(!navigator.bluetooth)return say('Webbläsaren saknar Web Bluetooth. Öppna sidan i Bluefy.');
   const scale=kind==='scale';
@@ -118,24 +165,42 @@ async function connect(kind){
       step='start av viktavläsning';
       await ch.startNotifications();
     }else printer=ch;
+    if(scale){way=used;try{localStorage.setItem('way',used)}catch(e){}}
     btn.textContent=(scale?'Vågen':'Skrivaren')+' ansluten ✓';
     dev.addEventListener('gattserverdisconnected',()=>{
       btn.textContent='Anslut '+(scale?'vågen':'skrivaren')+' igen';
       if(scale){grams=null;clearTimeout(timer);$('w').textContent='– g';draw()}else printer=null;
     });
     say('');
-  }catch(e){say('Version 4'+(scale?', metod '+(used+1)+' av 4':'')+'. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
+  }catch(e){say('Version 5'+(scale?', metod '+(used+1)+' av 4':'')+'. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
 }
 
 $('cs').onclick=()=>connect('scale');
 $('cp').onclick=()=>connect('printer');
 $('pr').onclick=print;
-$('datum').value=new Date().toLocaleDateString('sv-SE');
-for(const id of ['art','del','txt']){
-  try{const v=localStorage.getItem(id);if(v!==null)$(id).value=v}catch(e){}
-  $(id).oninput=()=>{try{localStorage.setItem(id,$(id).value)}catch(e){}draw()};
+const today=new Date().toLocaleDateString('sv-SE');
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+for(const n of Object.keys(A))$('art').add(new Option(n));
+const texts=['art','shot','origin','txt','contact','other','lot'],checks=['dog','frozen','fi'];
+for(const id of texts){const v=get('v5'+id);if(v!==null)$(id).value=v}
+for(const id of checks){const v=get('v5'+id);if(v!==null)$(id).checked=v==='1'}
+if(!$('art').value)$('art').selectedIndex=0;
+fillCuts(get('v5del'));
+$('kind').value=get('v5kind')||A[$('art').value][2];
+$('pack').value=today;$('fdate').value=today;
+function update(e){
+  const id=e&&e.target.id;
+  if(id==='art'){$('kind').value=A[$('art').value][2];set('v5kind',$('kind').value)}
+  if(id==='art'||id==='dog')fillCuts($('del').value);
+  $('otherBox').hidden=$('del').value!=='Annan…';
+  $('frozenBox').hidden=!$('frozen').checked;
+  for(const i of [...texts,'del','kind'])set('v5'+i,$(i).value);
+  for(const i of checks)set('v5'+i,$(i).checked?'1':'0');
+  draw();
 }
-$('datum').oninput=draw;
+for(const id of [...texts,...checks,'del','kind','pack','fdate','best'])$(id).oninput=update;
+update();
 draw();
 </script>
 </body>
