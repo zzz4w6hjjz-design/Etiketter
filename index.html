@@ -17,7 +17,7 @@ canvas{width:100%;background:#fff;border:1px solid #888;margin-top:12px}
 </style>
 </head>
 <body>
-<small>Version 2</small>
+<small>Version 3</small>
 <button id="cs">Anslut vågen</button>
 <button id="cp">Anslut skrivaren</button>
 <div id="w">– g</div>
@@ -90,13 +90,15 @@ function weight(v){
   },2000);
 }
 
+const ways=[{services:[0xffe0]},{services:[0xfe59]},{name:'Tendy Libra'},{namePrefix:'Tendy'}];
+let way=0,used=0;
 async function connect(kind){
   if(!navigator.bluetooth)return say('Webbläsaren saknar Web Bluetooth. Öppna sidan i Bluefy.');
   const scale=kind==='scale';
   let step='val av enhet';
   try{
     const dev=await navigator.bluetooth.requestDevice(scale
-      ?{acceptAllDevices:true,optionalServices:[0xffe0]}
+      ?{filters:[ways[used=way++%ways.length]],optionalServices:[0xffe0]}
       :{filters:[{services:[0x18f0]}]});
     step='anslutning';say('Ansluter till '+(dev.name||'okänd enhet')+'…');
     const srv=await dev.gatt.connect();
@@ -116,7 +118,7 @@ async function connect(kind){
       if(scale){grams=null;clearTimeout(timer);$('w').textContent='– g';draw()}else printer=null;
     });
     say('');
-  }catch(e){say('Version 2. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
+  }catch(e){say('Version 3'+(scale?', metod '+(used+1)+' av 4':'')+'. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
 }
 
 $('cs').onclick=()=>connect('scale');
