@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viltetiketter</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;margin:0 auto;padding:16px;max-width:520px}
+label{display:block;margin-top:10px;font-size:14px}
+input,button{font-size:17px;padding:10px;width:100%;box-sizing:border-box}
+button{margin-top:10px}
+#w{font-size:56px;font-weight:700;text-align:center;margin:12px 0}
+canvas{width:100%;background:#fff;border:1px solid #888;margin-top:12px}
+.row input{width:auto}
+#msg{min-height:1.4em;font-size:14px}
+</style>
+</head>
+<body>
+<button id="cs">Anslut vågen</button>
+<button id="cp">Anslut skrivaren</button>
+<div id="w">– g</div>
+<div id="msg"></div>
+<label>Art<input id="art" list="arter" value="Älg"></label>
+<datalist id="arter"><option>Älg<option>Vitsvanshjort<option>Rådjur<option>Vildsvin</datalist>
+<label>Styckdetalj<input id="del" value="Innanfilé"></label>
+<label>Datum<input id="datum" type="date"></label>
+<label>Egen text / avsändare<input id="txt"></label>
+<label class="row"><input id="auto" type="checkbox"> Skriv ut automatiskt när vikten står stilla</label>
+<canvas id="c" width="608" height="400"></canvas>
+<button id="pr">Skriv ut</button>
+<script>
+const $=id=>document.getElementById(id);
+let grams=null,printer=null,busy=false,armed=true,timer=null;
+const say=t=>$('msg').textContent=t;
+
+// Vågens paket: 3 byte vikt i gram + 1 byte (01). Första byten har alltid varit 0.
+function parse(b){return b.length===4&&b[0]===0&&b[3]===1?(b[1]<<8)|b[2]:null}
+
+function draw(){
+  const g=$('c').getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,608,400);g.fillStyle='#000';
+  const line=(t,y,size,bold)=>{g.font=(bold?'bold ':'')+size+'px Arial';g.fillText(t,24,y,560)};
+  line($('art').value,70,60,true);
+  line($('del').value,130,44);
+  line(grams===null?'– g':grams+' g',230,80,true);
+  const d=$('datum').value;
+  line(d?'Packat '+d.split('-').reverse().join('.'):'',300,34);
+  line($('txt').value,360,30);
+}
+
+function encode(rgba,w,h){
+  const wb=w/8,out=new Uint8Array(wb*h).fill(255); // TSPL: 0 = svart
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    if(rgba[(y*w+x)*4]<160)out[y*wb+(x>>3)]&=~(128>>(x&7));
+  }
+  return out;
+}
+
+async function print(){
+  if(!printer)return say('Anslut skrivaren först.');
+  if(!grams)return say('Ingen vikt på vågen.');
+  if(busy)return;
+  busy=true;say('Skriver ut…');
+  try{
+    draw();
+    const enc=new TextEncoder();
+    const head=enc.encode('SIZE 76 mm,50 mm\r\nGAP 2 mm,0\r\nCLS\r\nBITMAP 0,0,76,400,0,');
+    const bmp=encode($('c').getContext('2d').getImageData(0,0,608,400).data,608,400);
+    const tail=enc.encode('\r\nPRINT 1\r\n');
+    const all=new Uint8Array(head.length+bmp.length+tail.length);
+    all.set(head);all.set(bmp,head.length);all.set(tail,head.length+bmp.length);
+    for(let i=0;i<all.length;i+=180)await printer.writeValueWithResponse(all.slice(i,i+180));
+    say('Utskickad till skrivaren.');
+  }catch(e){say('Utskriften misslyckades: '+e.message)}
+  busy=false;
+}
+
+function weight(v){
+  const n=parse(new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+  if(n===null){grams=null;clearTimeout(timer);$('w').textContent='?';draw();return say('Okänt värde. Kontrollera att vågen visar gram och inte minus.')}
+  if(n<3)armed=true;
+  if(n===grams)return;
+  grams=n;$('w').textContent=n+' g';draw();
+  clearTimeout(timer);
+  // Ny utskrift först efter att vågen tömts.
+  if($('auto').checked&&armed&&n>=20)timer=setTimeout(()=>{
+    if(printer&&!busy&&$('auto').checked){armed=false;print()}
+  },2000);
+}
+
+async function connect(kind){
+  if(!navigator.bluetooth)return say('Webbläsaren saknar Web Bluetooth. Öppna sidan i Bluefy.');
+  const scale=kind==='scale';
+  try{
+    const dev=await navigator.bluetooth.requestDevice(scale
+      ?{filters:[{namePrefix:'Tendy Libra'}],optionalServices:[0xffe0]}
+      :{filters:[{services:[0x18f0]}]});
+    const srv=await dev.gatt.connect();
+    const s=await srv.getPrimaryService(scale?0xffe0:0x18f0);
+    const ch=await s.getCharacteristic(scale?0xffe1:0x2af1);
+    const btn=$(scale?'cs':'cp');
+    if(scale){
+      ch.addEventListener('characteristicvaluechanged',e=>weight(e.target.value));
+      await ch.startNotifications();
+    }else printer=ch;
+    btn.textContent=(scale?'Vågen':'Skrivaren')+' ansluten ✓';
+    dev.addEventListener('gattserverdisconnected',()=>{
+      btn.textContent='Anslut '+(scale?'vågen':'skrivaren')+' igen';
+      if(scale){grams=null;clearTimeout(timer);$('w').textContent='– g';draw()}else printer=null;
+    });
+    say('');
+  }catch(e){say('Kunde inte ansluta: '+e.message)}
+}
+
+$('cs').onclick=()=>connect('scale');
+$('cp').onclick=()=>connect('printer');
+$('pr').onclick=print;
+$('datum').value=new Date().toLocaleDateString('sv-SE');
+for(const id of ['art','del','txt']){
+  try{const v=localStorage.getItem(id);if(v!==null)$(id).value=v}catch(e){}
+  $(id).oninput=()=>{try{localStorage.setItem(id,$(id).value)}catch(e){}draw()};
+}
+$('datum').oninput=draw;
+draw();
+</script>
+</body>
+</html>
