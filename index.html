@@ -17,7 +17,7 @@ canvas{width:100%;background:#fff;border:1px solid #888;margin-top:12px}
 </style>
 </head>
 <body>
-<small>Version 3</small>
+<small>Version 4</small>
 <button id="cs">Anslut vågen</button>
 <button id="cp">Anslut skrivaren</button>
 <div id="w">– g</div>
@@ -90,7 +90,13 @@ function weight(v){
   },2000);
 }
 
-const ways=[{services:[0xffe0]},{services:[0xfe59]},{name:'Tendy Libra'},{namePrefix:'Tendy'}];
+const uuid=n=>'0000'+n+'-0000-1000-8000-00805f9b34fb';
+const ways=[
+  {filters:[{namePrefix:'Tendy'}],optionalServices:[uuid('ffe0')]},
+  {acceptAllDevices:true,optionalServices:[uuid('ffe0')]},
+  {filters:[{services:[uuid('ffe0')]}]},
+  {acceptAllDevices:true}
+];
 let way=0,used=0;
 async function connect(kind){
   if(!navigator.bluetooth)return say('Webbläsaren saknar Web Bluetooth. Öppna sidan i Bluefy.');
@@ -98,14 +104,14 @@ async function connect(kind){
   let step='val av enhet';
   try{
     const dev=await navigator.bluetooth.requestDevice(scale
-      ?{filters:[ways[used=way++%ways.length]],optionalServices:[0xffe0]}
+      ?ways[used=way++%ways.length]
       :{filters:[{services:[0x18f0]}]});
     step='anslutning';say('Ansluter till '+(dev.name||'okänd enhet')+'…');
     const srv=await dev.gatt.connect();
     step='sökning av tjänst';
-    const s=await srv.getPrimaryService(scale?0xffe0:0x18f0);
+    const s=await srv.getPrimaryService(scale?uuid('ffe0'):0x18f0);
     step='sökning av värde';
-    const ch=await s.getCharacteristic(scale?0xffe1:0x2af1);
+    const ch=await s.getCharacteristic(scale?uuid('ffe1'):0x2af1);
     const btn=$(scale?'cs':'cp');
     if(scale){
       ch.addEventListener('characteristicvaluechanged',e=>weight(e.target.value));
@@ -118,7 +124,7 @@ async function connect(kind){
       if(scale){grams=null;clearTimeout(timer);$('w').textContent='– g';draw()}else printer=null;
     });
     say('');
-  }catch(e){say('Version 3'+(scale?', metod '+(used+1)+' av 4':'')+'. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
+  }catch(e){say('Version 4'+(scale?', metod '+(used+1)+' av 4':'')+'. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
 }
 
 $('cs').onclick=()=>connect('scale');
