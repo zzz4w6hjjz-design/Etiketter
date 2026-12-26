@@ -17,6 +17,7 @@ canvas{width:100%;background:#fff;border:1px solid #888;margin-top:12px}
 </style>
 </head>
 <body>
+<small>Version 2</small>
 <button id="cs">Anslut vågen</button>
 <button id="cp">Anslut skrivaren</button>
 <div id="w">– g</div>
@@ -92,16 +93,21 @@ function weight(v){
 async function connect(kind){
   if(!navigator.bluetooth)return say('Webbläsaren saknar Web Bluetooth. Öppna sidan i Bluefy.');
   const scale=kind==='scale';
+  let step='val av enhet';
   try{
     const dev=await navigator.bluetooth.requestDevice(scale
-      ?{filters:[{namePrefix:'Tendy Libra'}],optionalServices:[0xffe0]}
+      ?{acceptAllDevices:true,optionalServices:[0xffe0]}
       :{filters:[{services:[0x18f0]}]});
+    step='anslutning';say('Ansluter till '+(dev.name||'okänd enhet')+'…');
     const srv=await dev.gatt.connect();
+    step='sökning av tjänst';
     const s=await srv.getPrimaryService(scale?0xffe0:0x18f0);
+    step='sökning av värde';
     const ch=await s.getCharacteristic(scale?0xffe1:0x2af1);
     const btn=$(scale?'cs':'cp');
     if(scale){
       ch.addEventListener('characteristicvaluechanged',e=>weight(e.target.value));
+      step='start av viktavläsning';
       await ch.startNotifications();
     }else printer=ch;
     btn.textContent=(scale?'Vågen':'Skrivaren')+' ansluten ✓';
@@ -110,7 +116,7 @@ async function connect(kind){
       if(scale){grams=null;clearTimeout(timer);$('w').textContent='– g';draw()}else printer=null;
     });
     say('');
-  }catch(e){say('Kunde inte ansluta: '+e.message)}
+  }catch(e){say('Version 2. Stannade vid '+step+': '+((e&&e.message)||String(e)))}
 }
 
 $('cs').onclick=()=>connect('scale');
